@@ -85,11 +85,13 @@ def _chapter_title(message: discord.Message, bot_user: discord.abc.User) -> str 
 
 
 async def sync_from_channel(client: discord.Client) -> None:
-    """Relit le salon de lore au démarrage.
+    """Relit le salon de lore au démarrage et aligne la saga sur ce qui y est publié.
 
-    - Si la base est vide (par exemple après un redéploiement sans volume), la saga est
-      reconstruite à partir des chapitres déjà publiés dans le salon.
     - Les chapitres du prologue publiés en double sont supprimés (on garde le plus ancien).
+    - Si la base est vide (par exemple après un redéploiement sans volume), la saga est
+      reconstruite à partir des chapitres publiés dans le salon.
+    - Sinon, les chapitres dont le message a été supprimé du salon (même pendant que le bot
+      était éteint) sont retirés de la saga.
     """
     if not DEV_GUILD_ID or client.user is None:
         return
@@ -97,9 +99,9 @@ async def sync_from_channel(client: discord.Client) -> None:
     if channel is None:
         return
     guild_id = int(DEV_GUILD_ID)
-    restore = not store.all_chapters(guild_id)
     seen_prologue: set[str] = set()
-    restored = removed = 0
+    published: list[tuple[discord.Message, str, bool]] = []  # (message, titre, prologue ?)
+    duplicates = 0
     try:
         async for message in channel.history(limit=None, oldest_first=True):
             title = _chapter_title(message, client.user)
@@ -110,35 +112,67 @@ async def sync_from_channel(client: discord.Client) -> None:
             if is_prologue:
                 if title in seen_prologue:
                     await message.delete()
-                    removed += 1
+                    duplicates += 1
                     continue
                 seen_prologue.add(title)
-            if restore:
-                text = "\n".join(e.description or "" for e in message.embeds).strip()
-                if is_prologue:
-                    author_id, author = 0, "Le Chroniqueur"
-                else:
-                    author_id = -1  # auteur inconnu après restauration
-                    author = footer.removeprefix("D'après le récit de ").rsplit(" · ", 1)[0]
-                store.add_chapter(guild_id, title, text, "(restauré depuis Discord)", author_id, author)
-                restored += 1
+            published.append((message, title, is_prologue))
     except discord.Forbidden:
         log.warning("Impossible de lire l'historique du salon de lore (permission manquante).")
         return
-    if restored:
-        log.info("Saga reconstruite depuis le salon : %s chapitre(s).", restored)
+    if duplicates:
+        log.info("%s chapitre(s) du prologue en double supprimé(s) du salon.", duplicates)
+
+    chapters = store.all_chapters(guild_id)
+    if not chapters:
+        for message, title, is_prologue in published:
+            text = "\n".join(e.description or "" for e in message.embeds).strip()
+            footer = message.embeds[-1].footer.text or ""
+            if is_prologue:
+                author_id, author = 0, "Le Chroniqueur"
+            else:
+                author_id = -1  # auteur inconnu après restauration
+                author = footer.removeprefix("D'après le récit de ").rsplit(" · ", 1)[0]
+            chapter = store.add_chapter(
+                guild_id, title, text, "(restauré depuis Discord)", author_id, author
+            )
+            store.set_message_id(chapter.id, message.id)
+        if published:
+            log.info("Saga reconstruite depuis le salon : %s chapitre(s).", len(published))
+        return
+
+    published_ids = {message.id for message, _, _ in published}
+    unclaimed: dict[str, list[int]] = {}  # titre -> messages pas encore reliés à un chapitre
+    claimed = {c.message_id for c in chapters if c.message_id}
+    for message, title, _ in published:
+        if message.id not in claimed:
+            unclaimed.setdefault(title, []).append(message.id)
+    removed = 0
+    for chapter in chapters:
+        if chapter.message_id is None and unclaimed.get(chapter.title):
+            # Chapitre publié avant que le bot ne retienne les messages : on le relie.
+            store.set_message_id(chapter.id, unclaimed[chapter.title].pop(0))
+        elif chapter.message_id is None or chapter.message_id not in published_ids:
+            store.delete_chapter(chapter.id)
+            removed += 1
+            log.info("Chapitre %s « %s » retiré : message supprimé du salon.", chapter.number, chapter.title)
     if removed:
-        log.info("%s chapitre(s) du prologue en double supprimé(s) du salon.", removed)
+        log.info("%s chapitre(s) supprimé(s) du salon retiré(s) de la saga.", removed)
 
 
 async def delete_published_chapter(client: discord.Client, chapter: Chapter) -> bool:
-    """Supprime du salon de lore le message d'un chapitre (parmi les 200 derniers messages)."""
+    """Supprime du salon de lore le message d'un chapitre."""
     channel = await get_lore_channel(client)
     if channel is None or client.user is None:
         return False
     try:
-        # Le plus récent message portant ce titre (le numéro affiché peut différer après une
-        # reconstruction de la saga).
+        if chapter.message_id is not None and hasattr(channel, "fetch_message"):
+            try:
+                message = await channel.fetch_message(chapter.message_id)
+                await message.delete()
+                return True
+            except discord.NotFound:
+                return False
+        # Ancien chapitre sans message connu : le plus récent message portant ce titre.
         async for message in channel.history(limit=200):
             if _chapter_title(message, client.user) == chapter.title:
                 await message.delete()
@@ -167,7 +201,8 @@ async def seed_prologue(client: discord.Client) -> None:
         log.info("Prologue : chapitre %s « %s » ajouté.", chapter.number, title)
         if channel is not None:
             try:
-                await channel.send(embeds=chapter_embeds(chapter)[:10])
+                message = await channel.send(embeds=chapter_embeds(chapter)[:10])
+                store.set_message_id(chapter.id, message.id)
             except discord.Forbidden:
                 log.warning("Pas la permission d'écrire dans le salon de lore.")
                 channel = None
@@ -251,6 +286,7 @@ class LoreModal(discord.ui.Modal, title="Raconte un exploit de la guilde"):
         if channel is not None:
             try:
                 message = await channel.send(embeds=embeds)
+                store.set_message_id(chapter.id, message.id)
                 await interaction.followup.send(
                     f"✅ Ton récit est devenu le **chapitre {chapter.number}** : {message.jump_url}",
                     ephemeral=True,
@@ -260,7 +296,8 @@ class LoreModal(discord.ui.Modal, title="Raconte un exploit de la guilde"):
                 log.warning("Pas la permission d'écrire dans le salon de lore.")
         # Pas de salon dédié utilisable : publication là où la commande a été lancée.
         if interaction.channel is not None:
-            await interaction.channel.send(embeds=embeds)
+            message = await interaction.channel.send(embeds=embeds)
+            store.set_message_id(chapter.id, message.id)
             await interaction.followup.send(
                 f"✅ Chapitre {chapter.number} publié ici (salon de lore inaccessible).",
                 ephemeral=True,
@@ -300,6 +337,18 @@ class Chroniqueur(discord.Client):
         self._synced = True
         await sync_from_channel(self)
         await seed_prologue(self)
+
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent) -> None:
+        """Un chapitre supprimé à la main dans Discord est aussi retiré de la saga."""
+        removed = store.delete_by_message_id(payload.message_id)
+        if removed is not None:
+            log.info("Chapitre %s « %s » retiré : message supprimé.", removed.number, removed.title)
+
+    async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent) -> None:
+        for message_id in payload.message_ids:
+            removed = store.delete_by_message_id(message_id)
+            if removed is not None:
+                log.info("Chapitre %s « %s » retiré : message supprimé.", removed.number, removed.title)
 
 
 lore_group = app_commands.Group(

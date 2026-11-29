@@ -18,6 +18,7 @@ class Chapter:
     author_id: int
     author_name: str
     created_at: str
+    message_id: int | None = None  # message Discord où le chapitre est publié
 
 
 class LoreStore:
@@ -42,6 +43,10 @@ class LoreStore:
             )
             """
         )
+        # Migration : colonne ajoutée après coup pour relier chaque chapitre à son message.
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(chapters)")}
+        if "message_id" not in columns:
+            self.conn.execute("ALTER TABLE chapters ADD COLUMN message_id INTEGER")
         self.conn.commit()
 
     @staticmethod
@@ -55,6 +60,7 @@ class LoreStore:
             author_id=row["author_id"],
             author_name=row["author_name"],
             created_at=row["created_at"],
+            message_id=row["message_id"],
         )
 
     def all_chapters(self, guild_id: int) -> list[Chapter]:
@@ -94,6 +100,26 @@ class LoreStore:
             )
         chapter = self.get_chapter(guild_id, next_number)
         assert chapter is not None
+        return chapter
+
+    def set_message_id(self, chapter_id: int, message_id: int) -> None:
+        with self.conn:
+            self.conn.execute(
+                "UPDATE chapters SET message_id = ? WHERE id = ?", (message_id, chapter_id)
+            )
+
+    def delete_chapter(self, chapter_id: int) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM chapters WHERE id = ?", (chapter_id,))
+
+    def delete_by_message_id(self, message_id: int) -> Chapter | None:
+        row = self.conn.execute(
+            "SELECT * FROM chapters WHERE message_id = ?", (message_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        chapter = self._row(row)
+        self.delete_chapter(chapter.id)
         return chapter
 
     def delete_last(self, guild_id: int) -> Chapter | None:
