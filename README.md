@@ -13,6 +13,7 @@ Chaque nouveau chapitre tient compte des précédents : personnages récurrents,
 | `/lore sommaire` | Table des matières de la saga |
 | `/lore resume` | Résumé épique de toute la saga |
 | `/lore annuler` | Supprime le dernier chapitre (permission « Gérer les messages ») |
+| `/lore gerer` | Liste les chapitres dans un menu : coche ceux à supprimer puis confirme (permission « Gérer les messages ») |
 
 Un chapitre qui ne plaît pas peut aussi être supprimé directement dans le salon de lore
 (supprimer le message) : il est alors retiré de la saga et le Chroniqueur l'oublie.

@@ -102,6 +102,10 @@ class LoreStore:
         assert chapter is not None
         return chapter
 
+    def get_by_id(self, chapter_id: int) -> Chapter | None:
+        row = self.conn.execute("SELECT * FROM chapters WHERE id = ?", (chapter_id,)).fetchone()
+        return self._row(row) if row else None
+
     def set_message_id(self, chapter_id: int, message_id: int) -> None:
         with self.conn:
             self.conn.execute(

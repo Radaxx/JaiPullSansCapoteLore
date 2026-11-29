@@ -442,6 +442,92 @@ async def lore_annuler(interaction: discord.Interaction) -> None:
         )
 
 
+MAX_SELECT = 25  # limite Discord d'options dans un menu déroulant
+
+
+class DeleteChaptersView(discord.ui.View):
+    """Menu privé : choisir des chapitres puis les supprimer (base + salon de lore)."""
+
+    def __init__(self, owner_id: int, chapters: list[Chapter]) -> None:
+        super().__init__(timeout=600)
+        self.owner_id = owner_id
+        self.selected_ids: list[int] = []
+        self.select = discord.ui.Select(
+            placeholder="Choisis les chapitres à supprimer",
+            min_values=1,
+            max_values=len(chapters),
+            options=[
+                discord.SelectOption(
+                    label=f"{c.number}. {c.title}"[:100],
+                    value=str(c.id),
+                    description=(
+                        "Prologue" if c.author_id == 0 else f"D'après le récit de {c.author_name}"
+                    )[:100],
+                )
+                for c in chapters
+            ],
+        )
+        self.select.callback = self.on_select
+        self.add_item(self.select)
+
+        self.delete_button = discord.ui.Button(
+            label="Supprimer la sélection", style=discord.ButtonStyle.danger, emoji="🗑️", disabled=True
+        )
+        self.delete_button.callback = self.on_delete
+        self.add_item(self.delete_button)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return interaction.user.id == self.owner_id
+
+    async def on_select(self, interaction: discord.Interaction) -> None:
+        self.selected_ids = [int(v) for v in self.select.values]
+        self.delete_button.disabled = not self.selected_ids
+        for option in self.select.options:  # garde la sélection visible après rafraîchissement
+            option.default = int(option.value) in self.selected_ids
+        await interaction.response.edit_message(
+            content=f"{len(self.selected_ids)} chapitre(s) sélectionné(s). Confirme avec le bouton rouge.",
+            view=self,
+        )
+
+    async def on_delete(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        lines = []
+        for chapter_id in self.selected_ids:
+            chapter = store.get_by_id(chapter_id)
+            if chapter is None:
+                continue  # déjà supprimé entre-temps
+            store.delete_chapter(chapter.id)
+            deleted = await delete_published_chapter(interaction.client, chapter)
+            note = "" if deleted else " (message introuvable dans le salon)"
+            lines.append(f"🗑️ {chapter.number}. {chapter.title}{note}")
+        self.stop()
+        await interaction.edit_original_response(
+            content="Chapitres supprimés de la saga :\n" + ("\n".join(lines) or "aucun"),
+            view=None,
+        )
+
+
+@lore_group.command(name="gerer", description="Voir les chapitres et choisir ceux à supprimer (officiers)")
+@app_commands.default_permissions(manage_messages=True)
+async def lore_gerer(interaction: discord.Interaction) -> None:
+    assert interaction.guild_id is not None
+    chapters = store.all_chapters(interaction.guild_id)
+    if not chapters:
+        await interaction.response.send_message("La saga est vide.", ephemeral=True)
+        return
+    shown = chapters[-MAX_SELECT:]
+    note = (
+        f"\n*(Seuls les {MAX_SELECT} derniers chapitres sont proposés.)*"
+        if len(chapters) > MAX_SELECT
+        else ""
+    )
+    await interaction.response.send_message(
+        f"📚 La saga compte **{len(chapters)}** chapitre(s). Choisis ceux à supprimer :{note}",
+        view=DeleteChaptersView(interaction.user.id, shown),
+        ephemeral=True,
+    )
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     Chroniqueur().run(DISCORD_TOKEN, log_handler=None)
