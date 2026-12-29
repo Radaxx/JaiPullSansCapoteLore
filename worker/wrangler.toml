@@ -1,0 +1,41 @@
+# Bot « le Chroniqueur » sur Cloudflare Workers.
+name = "chroniqueur"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# lore_canon.md et prologue.md (à la racine du dépôt) sont intégrés au Worker comme texte.
+[[rules]]
+type = "Text"
+globs = ["**/*.md"]
+fallthrough = true
+
+[vars]
+GUILD_NAME = "J'ai pull sans protection"
+WOW_REALM = "un royaume d'Azeroth"
+DISCORD_GUILD_ID = "1569153457204633740"
+LORE_CHANNEL_ID = "1574017730900791376"
+LORE_FORBIDDEN_NAMES = "Violette"
+AI_PROVIDER = "gemini"
+# Optionnels : AI_MODEL, AI_FALLBACK_MODELS (séparés par des virgules), AI_BASE_URL
+
+# Secrets (à définir avec `npx wrangler secret put NOM`, jamais ici) :
+#   DISCORD_TOKEN, DISCORD_PUBLIC_KEY, DISCORD_APPLICATION_ID, GEMINI_API_KEY (ou GROQ_API_KEY)
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chroniqueur"
+# Remplacer par l'identifiant affiché par `npx wrangler d1 create chroniqueur`.
+database_id = "00000000-0000-0000-0000-000000000000"
+
+# File d'attente pour les tâches longues (écriture d'un chapitre, résumé, synchronisation) :
+# Discord exige une réponse en moins de 3 secondes, l'IA met souvent plus longtemps.
+[[queues.producers]]
+binding = "JOBS"
+queue = "chroniqueur-jobs"
+
+[[queues.consumers]]
+queue = "chroniqueur-jobs"
+max_batch_size = 1
+max_batch_timeout = 0
+# Pas de nouvelle tentative automatique : elle publierait le chapitre en double.
+max_retries = 0
