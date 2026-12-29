@@ -24,8 +24,7 @@ AI_PROVIDER = "gemini"
 [[d1_databases]]
 binding = "DB"
 database_name = "chroniqueur"
-# Remplacer par l'identifiant affiché par `npx wrangler d1 create chroniqueur`.
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "6d9db807-714e-49fb-b732-c2ed5c9b167c"
 
 # File d'attente pour les tâches longues (écriture d'un chapitre, résumé, synchronisation) :
 # Discord exige une réponse en moins de 3 secondes, l'IA met souvent plus longtemps.
