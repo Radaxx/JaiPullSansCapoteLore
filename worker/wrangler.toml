@@ -2,6 +2,8 @@
 name = "chroniqueur"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
+# Garde les variables ajoutées dans le tableau de bord Cloudflare lors d'un `wrangler deploy`.
+keep_vars = true
 
 # lore_canon.md et prologue.md (à la racine du dépôt) sont intégrés au Worker comme texte.
 [[rules]]
@@ -19,7 +21,8 @@ AI_PROVIDER = "gemini"
 # Optionnels : AI_MODEL, AI_FALLBACK_MODELS (séparés par des virgules), AI_BASE_URL
 
 # Secrets (à définir avec `npx wrangler secret put NOM`, jamais ici) :
-#   DISCORD_TOKEN, DISCORD_PUBLIC_KEY, DISCORD_APPLICATION_ID, GEMINI_API_KEY (ou GROQ_API_KEY)
+#   DISCORD_TOKEN, GEMINI_API_KEY (ou GROQ_API_KEY)
+# DISCORD_PUBLIC_KEY et DISCORD_APPLICATION_ID sont publiques : secret ou variable, au choix.
 
 [[d1_databases]]
 binding = "DB"
