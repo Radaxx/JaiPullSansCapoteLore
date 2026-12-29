@@ -18,6 +18,17 @@ Chaque nouveau chapitre tient compte des précédents : personnages récurrents,
 Un chapitre qui ne plaît pas peut aussi être supprimé directement dans le salon de lore
 (supprimer le message) : il est alors retiré de la saga et le Chroniqueur l'oublie.
 
+## Hébergement
+
+Deux versions du bot existent dans ce dépôt :
+
+- **Cloudflare Workers** (gratuit), dans le dossier [`worker/`](worker/README.md). Le guide de
+  migration depuis Railway s'y trouve.
+- **Python** (fichiers à la racine), pour un hébergeur qui fait tourner un programme en continu,
+  comme Railway. C'est la version décrite ci-dessous.
+
+Les deux partagent `lore_canon.md` et `prologue.md`.
+
 ## Installation
 
 1. **Créer le bot Discord** sur le [Developer Portal](https://discord.com/developers/applications) :
